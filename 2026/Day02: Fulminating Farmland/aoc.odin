@@ -25,7 +25,7 @@ main :: proc() {
     }
     defer delete(data)
 
-    pattern := "roygbv"
+    pattern := []u8{'r', 'o', 'y', 'g', 'b', 'v'}
     distance := 0
 
     if os.args[2] == "1" {
@@ -48,41 +48,37 @@ main :: proc() {
             if exists { counts[byte] += 1 }
             else { counts[byte] = 1 }
         }
-        fmt.println(counts)
 
-        curr := 0
-        off, dir := 5, 1
-        val, exists := counts[pattern[curr]]
+        val, exists := counts['r']
         if exists {
             distance += 6 * val
-            delete_key(&counts, pattern[curr])
+            delete_key(&counts, pattern[0])
         }
-
-        prev := 0
+        pattern[0] = '.'
+        curr := 0
         for {
-            prev_byte := pattern[curr]
-            fmt.println(counts, distance, rune(prev_byte), curr, off, dir)
-
-            for {
-                val, exists := counts[pattern[curr + (off * dir)]]
-                fmt.println("check", curr, off * dir, exists)
-                if exists {
-                    distance += math.abs(to_ord(prev_byte) - to_ord(pattern[curr + (off * dir)]))
-                    distance += 6 * (val - 1)
-                    delete_key(&counts, pattern[curr])
-                    break
-                }
-                off -= 1
-                if off == prev { break }
+            if len(counts) == 0 { break }
+            max_i := 0
+            for i in 1..<6 {
+                idx := to_idx(curr, i)
+                if pattern[idx] == '.' { continue }
+                _, exists := counts[pattern[idx]]
+                if !exists { continue }
+                if i > max_i { max_i = i }
             }
-
-            prev = curr
-            curr += off * dir
-            dir *= -1
-            off = math.abs(curr - prev) + dir
-            fmt.println(">>>>", prev, curr, off, dir)
-            if off <= 0 { break }
+            if max_i == 0 { break }
+            idx := to_idx(curr, max_i)
+            val, exists := counts[pattern[idx]]
+            delete_key(&counts, pattern[idx])
+            pattern[idx] = '.'
+            distance += max_i
+            distance += 6 * (val - 1)
+            curr = idx
         }
     }
     fmt.println(distance)
+}
+
+to_idx :: proc(curr, i: int) -> int {
+    return (curr + i) % 6
 }
