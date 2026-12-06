@@ -4,6 +4,8 @@ import "core:fmt"
 import "core:strings"
 import "core:strconv"
 import "core:os"
+import "core:sort"
+import "core:math"
 
 Void :: struct {}
 NodeSet :: map[int]Void
@@ -64,40 +66,125 @@ main :: proc() {
         for k, _ in graph { fmt.println(k) }
 
     } else {
-        coordinates := make(map[int]Pair)
-        // For test1
-        // coordinates[1] = Pair{x=11, y=20}
-        // coordinates[2] = Pair{x=10, y=22}
-        // coordinates[3] = Pair{x=12, y=20}
-        // For input
-        // coordinates[1] = Pair{x=47, y=30}
-        // coordinates[2] = Pair{x=29, y=59}
-        // coordinates[3] = Pair{x=56, y=35}
+        coords := make(map[int]Pair)
 
-        corner := 1
-        // corner := len(graph) + 10000000
-        // for k, v in graph {
-        //     if len(v) == 2 && k < corner { corner = k }
-        // }
-        coordinates[corner] = Pair{x=0, y=0}
+        // Pick one corner as the origin
+        corner: int
+        for k, v in graph {
+            if len(v) == 2 { corner = k }
+        }
+        coords[corner] = Pair{x=0, y=0}
+
+        // Assign coordinates to every outer element
         ys := flat(graph, corner)
-        fmt.println(corner, ys)
-        a := to_corner(graph, &coordinates, corner, ys[0], 1, 0)
-        b := to_corner(graph, &coordinates, corner, ys[1], 0, 1)
+        a := to_corner(graph, &coords, corner, ys[0], 1, 0)
+        b := to_corner(graph, &coords, corner, ys[1], 0, 1)
         for y in flat(graph, a) {
-            if _, exists := coordinates[y]; exists { continue }
-            to_corner(graph, &coordinates, a, y, 0, 1)
+            if y == -1 { continue }
+            if _, exists := coords[y]; exists { continue }
+            to_corner(graph, &coords, a, y, 0, 1)
         }
         for y in flat(graph, b) {
-            if _, exists := coordinates[y]; exists { continue }
-            to_corner(graph, &coordinates, b, y, 1, 0)
+            if y == -1 { continue }
+            if _, exists := coords[y]; exists { continue }
+            to_corner(graph, &coords, b, y, 1, 0)
         }
-        print_grid(coordinates)
+
+        // For every inner element, if it has at least two neighbors with coordinates
+        // infer its own coordinates. Loop to a fixpoint
+        inverse := make(map[Pair]int)
+        for node, p in coords { inverse[p] = node }
+        outer: for {
+            for node, xs in graph {
+                if len(xs) != 4 { continue }
+                if _, exists := coords[node]; exists { continue }
+                pin1, pin2 := pin(flat(graph, node), coords)
+                if pin1 == -1 || pin2 == -1 { continue }
+
+                infer(&coords, &inverse, node, pin1, pin2)
+
+                if len(coords) == len(graph) { break outer }
+            }
+        }
+        // print_grid(coords)
+
+        // For test1
+        // one := Pair{x=11, y=20}
+        // two := Pair{x=10, y=22}
+        // three := Pair{x=12, y=20}
+        // zz := coords[7]
+
+        // For input
+        one := Pair{x=47, y=30}
+        two := Pair{x=29, y=59}
+        three := Pair{x=56, y=35}
+        zz := coords[2026]
+
+        aa, bb, cc := coords[1], coords[2], coords[3]
+        for rot in 0..<4 {
+            for refl in 0..<2 {
+                t1 := Pair{x=one.x - aa.x, y=one.y - aa.y}
+                t2 := Pair{x=two.x - bb.x, y=two.y - bb.y}
+                t3 := Pair{x=three.x - cc.x, y=three.y - cc.y}
+                exp_zz := Pair{x=zz.x + t1.x, y=zz.y + t1.y}
+                if t1 == t2 && t2 == t3 {
+                    fmt.printf("%v,%v\n", exp_zz.x, exp_zz.y)
+                    return
+                }
+                // reflect once, horizontally
+                aa = Pair{x=aa.x, y=-aa.y}
+                bb = Pair{x=bb.x, y=-bb.y}
+                cc = Pair{x=cc.x, y=-cc.y}
+                zz = Pair{x=zz.x, y=-zz.y}
+            }
+            // rotate once, 90 degrees, clockwise
+            aa = Pair{x=aa.y, y=-aa.x}
+            bb = Pair{x=bb.y, y=-bb.x}
+            cc = Pair{x=cc.y, y=-cc.x}
+            zz = Pair{x=zz.y, y=-zz.x}
+        }
     }
 }
 
-flat :: proc(g: map[int]NodeSet, x: int) -> [2]int {
-    ys, i := [2]int{0, 0}, 0
+infer :: proc(coords: ^map[int]Pair, inverse: ^map[Pair]int, node, pin1, pin2: int) {
+    p1, p2 := coords[pin1], coords[pin2]
+    if p1.x == p2.x {
+        a, b := min(p1.y, p2.y), max(p1.y, p2.y)
+        if a + 2 != b { fmt.println(node, p1, p2) }
+        assert(a + 2 == b)
+        p := Pair{x=p1.x, y=a+1}
+        coords[node], inverse[p] = p, node
+    } else if p1.y == p2.y {
+        a, b := min(p1.x, p2.x), max(p1.x, p2.x)
+        assert(a + 2 == b)
+        p := Pair{x=a+1, y=p1.y}
+        coords[node], inverse[p] = p, node
+    } else {
+        a, b := Pair{x=p1.x, y=p2.y}, Pair{x=p2.x, y=p1.y}
+        _, a_full := inverse[a]
+        _, b_full := inverse[b]
+        if a_full && ! b_full {
+            coords[node], inverse[b] = b, node
+        } else if b_full && ! a_full {
+            coords[node], inverse[a] = a, node
+        }
+    }
+}
+
+pin :: proc(xs: [4]int, coords: map[int]Pair) -> (int, int) {
+    ys, i := [2]int{-1, -1}, 0
+    for x in xs {
+        if _, exists := coords[x]; exists {
+            ys[i] = x
+            i += 1
+            if i == 2 { break }
+        }
+    }
+    return ys[0], ys[1]
+}
+
+flat :: proc(g: map[int]NodeSet, x: int) -> [4]int {
+    ys, i := [4]int{-1, -1, -1, -1}, 0
     for y in g[x] {
         ys[i] = y
         i += 1
@@ -105,10 +192,10 @@ flat :: proc(g: map[int]NodeSet, x: int) -> [2]int {
     return ys
 }
 
-to_corner :: proc(g: map[int]NodeSet, coord: ^map[int]Pair, start, w, dx, dy: int) -> int {
-    p0 := coord[start]
+to_corner :: proc(g: map[int]NodeSet, coords: ^map[int]Pair, start, w, dx, dy: int) -> int {
+    p0 := coords[start]
     p1 := Pair{x=p0.x+dx, y=p0.y+dy}
-    coord[w] = p1
+    coords[w] = p1
 
     curr := w
     for {
@@ -118,24 +205,24 @@ to_corner :: proc(g: map[int]NodeSet, coord: ^map[int]Pair, start, w, dx, dy: in
         for x in xs {
             if x == curr { continue }
             if len(g[x]) == 4 { continue }
-            if _, exists := coord[x]; exists { continue }
+            if _, exists := coords[x]; exists { continue }
 
             p1 = Pair{x=p1.x+dx, y=p1.y+dy}
-            curr, coord[x], changed = x, p1, true
+            curr, coords[x], changed = x, p1, true
         }
         if !changed { break }
     }
     return -1
 }
 
-print_grid :: proc(coordinates: map[int]Pair) {
-    if len(coordinates) == 0 do return
+print_grid :: proc(coords: map[int]Pair) {
+    if len(coords) == 0 do return
 
     min_x, max_x, min_y, max_y: int
     min_x, max_x = 100000000, 0
     min_y, max_y = 100000000, 0
 
-    for _, p in coordinates {
+    for _, p in coords {
         min_x = min(min_x, p.x)
         max_x = max(max_x, p.x)
         min_y = min(min_y, p.y)
@@ -145,7 +232,7 @@ print_grid :: proc(coordinates: map[int]Pair) {
     for y in min_y ..= max_y {
         for x in min_x ..= max_x {
             found := false
-            for id, p in coordinates {
+            for id, p in coords {
                 if p.x == x && p.y == y {
                     fmt.printf("%2d ", id)
                     found = true
