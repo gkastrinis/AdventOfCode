@@ -99,46 +99,88 @@ main :: proc() {
     if os.args[2] == "1" {
         target = "SHOVEL"
     } else {
-        target = "X"
-        assert(len(cons) != 0)
-        for {
-            // Update known terms
-            for &c in cons {
-                c.vec0, c.ok0 = items[c.op0]
-                c.vec1, c.ok1 = items[c.op1]
-                vec2, ok2 := items[c.op2]
-                if c.kind == .Between { c.vec2, c.ok2 = vec2, ok2 }
+        equations := make([dynamic]Equation)
+        for c in cons {
+            vec0, ok0 := items[c.op0]
+            vec1, ok1 := items[c.op1]
+            vec2, ok2 := c.vec2, c.ok2
+            if c.kind == .Between {
+                vec2, ok2 = items[c.op2]
             }
 
-            new_cons := make([dynamic]Cons)
-            for c1 in cons {
-                if c1.kind == .From {
-                    append(&new_cons, c1)
-                    continue
-                }
-                // if !c1.ok0 && !c1.ok1 && !c1.ok2 {
-                //     append(&new_cons, c1)
-                //     continue
-                // }
-                for c2 in cons {
-                    if c1 == c2 { continue }
-                    pprint_cons(c1)
-                    pprint_cons(c2)
-                    found := solve(&items, c1, c2)
-                    fmt.println("----")
-                    if !found {
-                        append(&new_cons, c1)
-                        break
-                    }
-                }
+            eq := make(Equation)
+            if c.kind == .Between {
+                if ok0 { eq = expr_add(eq, vec_mult(vec0, 2)) }
+                else { eq = expr_add(eq, Var{2, c.op0}) }
+
+            } else {
+                if ok0 { eq = expr_add(eq, vec0) }
+                else { eq = expr_add(eq, Var{1, c.op0}) }
             }
-            fmt.println(len(cons), len(new_cons))
-            if len(cons) == len(new_cons) { break }
-            cons = new_cons
+
+            if ok1 { eq = expr_add(eq, vec_mult(vec1, -1)) }
+            else { eq = expr_add(eq, Var{-1, c.op1}) }
+
+            if ok2 { eq = expr_add(eq, vec_mult(vec2, -1)) }
+            else { eq = expr_add(eq, Var{-1, c.op2}) }
+
+            append(&equations, eq)
+            eq_pprint(eq)
         }
+        fmt.println("-----------------")
+
+        target = "X"
+        assert(len(cons) != 0)
+        // for {
+            // Update known terms
+            // for &c in cons {
+            //     c.vec0, c.ok0 = items[c.op0]
+            //     c.vec1, c.ok1 = items[c.op1]
+            //     vec2, ok2 := items[c.op2]
+            //     if c.kind == .Between { c.vec2, c.ok2 = vec2, ok2 }
+            // }
+
+            // new_cons := make([dynamic]Cons)
+            // for c1 in cons {
+            //     if c1.ok0 && c1.ok1 && c1.ok2 { continue }
+            //
+            //     if c1.kind == .From {
+            //         append(&new_cons, c1)
+            //         continue
+            //     }
+            //     // if !c1.ok0 && !c1.ok1 && !c1.ok2 {
+            //     //     append(&new_cons, c1)
+            //     //     continue
+            //     // }
+            //     for c2 in cons {
+            //         if c1 == c2 { continue }
+            //         pprint_cons(c1)
+            //         pprint_cons(c2)
+            //         found := solve(&items, c1, c2)
+            //         fmt.println("----")
+            //         if !found {
+            //             append(&new_cons, c1)
+            //             break
+            //         }
+            //     }
+            // }
+            // fmt.println(len(cons), len(new_cons))
+            // if len(cons) == len(new_cons) { break }
+            // cons = new_cons
+
+            // break
+        // }
         for c in cons {
-            pprint_cons(c)
+            count := 0
+            if c.ok0 { count += 1 }
+            if c.ok1 { count += 1 }
+            if c.ok2 { count += 1 }
+            if count >= 1 { pprint_cons(c) }
         }
+        // for c in cons {
+        //     pprint_cons(c)
+        // }
+        fmt.println("-----")
         for k, v in items {
             fmt.println(k, "->", vec_str(v))
         }
@@ -149,19 +191,24 @@ main :: proc() {
 }
 
 
+
+
 Var :: struct {
     c: int,
     var: string,
 }
+
 Expr :: union { Var, Vec2D }
 
-expr_add :: proc(expr: [dynamic]Expr, curr: Expr) -> [dynamic]Expr {
-    result := make([dynamic]Expr)
+Equation :: [dynamic]Expr
+
+expr_add :: proc(eq: Equation, curr: Expr) -> Equation {
+    result := make(Equation)
     vec1, is_vec1 := curr.(Vec2D)
     var1, is_var1 := curr.(Var)
     zero := Vec2D{}
     done := (is_vec1 && vec1 == zero)
-    for e in expr {
+    for e in eq {
         if done { append(&result, e); continue }
         vec2, is_vec2 := e.(Vec2D)
         var2, is_var2 := e.(Var)
@@ -185,6 +232,9 @@ expr_add :: proc(expr: [dynamic]Expr, curr: Expr) -> [dynamic]Expr {
     if !done { append(&result, curr) }
     return result
 }
+
+
+
 
 to_expr :: proc(c: Cons, f: int) -> [dynamic]Expr {
     result := make([dynamic]Expr)
@@ -288,4 +338,23 @@ pprint_cons :: proc(c: Cons) {
         if c.ok2 { fmt.printf("%v\n", vec_str(c.vec2)) }
         else { fmt.printf("\x1b[31m%v\x1b[0m\n", c.op2) }
     }
+}
+
+
+eq_pprint :: proc(eq: Equation) {
+    vars := make([dynamic]string)
+    for e in eq {
+        vec, is_vec := e.(Vec2D)
+        var, is_var := e.(Var)
+        if is_vec {
+            fmt.printf("-(%v,%v) ", vec.x, vec.y)
+        } else {
+            append(&vars, var.var)
+            if var.c == -1 { fmt.print("-") }
+            else if var.c != 1 { fmt.printf("%v*", var.c) }
+            fmt.printf("\x1b[33m%v\x1b[0m ", var.var)
+        }
+    }
+    fmt.println()
+    fmt.println(vars)
 }
