@@ -124,119 +124,125 @@ main :: proc() {
                     if c1 == c2 { continue }
                     pprint_cons(c1)
                     pprint_cons(c2)
-                    // if c2.kind == .From { continue }
-                    // if c1 == c2 || c1.op0 != c2.op0 { continue }
-                    // if !c2.ok0 && !c2.ok1 && !c2.ok2 { continue }
-                    op, vec := cons_sub(c1, c2)
+                    found := solve(&items, c1, c2)
                     fmt.println("----")
-                    if op == "" {
+                    if !found {
                         append(&new_cons, c1)
                         break
                     }
-                    items[op] = vec
-                    fmt.println("found", op, vec)
                 }
             }
             fmt.println(len(cons), len(new_cons))
             if len(cons) == len(new_cons) { break }
             cons = new_cons
         }
-        // for c in cons {
-            // pprint_cons(c)
-        // }
+        for c in cons {
+            pprint_cons(c)
+        }
+        for k, v in items {
+            fmt.println(k, "->", vec_str(v))
+        }
     }
     vec, ok := items[target]
     // assert(ok)
     fmt.printf("%v,%v\n", vec.x, vec.y)
 }
 
-Expr :: union { string, Vec2D }
 
-foo :: proc(c: Cons) -> [dynamic]Expr {
+Var :: struct {
+    c: int,
+    var: string,
+}
+Expr :: union { Var, Vec2D }
+
+expr_add :: proc(expr: [dynamic]Expr, curr: Expr) -> [dynamic]Expr {
     result := make([dynamic]Expr)
-    append(&result, Vec2D{})
+    vec1, is_vec1 := curr.(Vec2D)
+    var1, is_var1 := curr.(Var)
+    zero := Vec2D{}
+    done := (is_vec1 && vec1 == zero)
+    for e in expr {
+        if done { append(&result, e); continue }
+        vec2, is_vec2 := e.(Vec2D)
+        var2, is_var2 := e.(Var)
+
+        if is_vec1 && is_vec2 {
+            vec3 := vec_trans(vec1, vec2, 1)
+            done = true
+            if vec3 == zero { continue }
+            append(&result, vec3)
+            continue
+
+        } else if is_var1 && is_var2 && var1.var == var2.var {
+            var3 := Var{var1.c + var2.c, var1.var}
+            done = true
+            if var3.c == 0 { continue }
+            append(&result, var3)
+            continue
+        }
+        append(&result, e)
+    }
+    if !done { append(&result, curr) }
+    return result
+}
+
+to_expr :: proc(c: Cons, f: int) -> [dynamic]Expr {
+    result := make([dynamic]Expr)
+
+    if c.kind == .Between {
+        if c.ok0 { result = expr_add(result, vec_mult(c.vec0, 2 * f)) }
+        else { result = expr_add(result, Var{2 * f, c.op0}) }
+
+    } else {
+        if c.ok0 { result = expr_add(result, vec_mult(c.vec0, f)) }
+        else { result = expr_add(result, Var{f, c.op0}) }
+    }
+
+    if c.ok1 { result = expr_add(result, vec_mult(c.vec1, -1 * f)) }
+    else { result = expr_add(result, Var{-1 * f, c.op1}) }
+
+    if c.ok2 { result = expr_add(result, vec_mult(c.vec2, -1 * f)) }
+    else { result = expr_add(result, Var{-1 * f, c.op2}) }
 
     return result
 }
 
-cons_sub :: proc(c1, c2: Cons) -> (string, Vec2D) {
-    result := foo(c1)
-    fmt.println(">>>>", result)
 
+solve :: proc(items: ^map[string]Vec2D, c1, c2: Cons) -> bool {
+    e1 := to_expr(c1, 1)
+    fmt.println(">>>>", e1)
 
-
-    xs, ys := terms(c1, "x"), terms(c2, "y")
-    merged := make([dynamic]string)
-    defer delete(merged)
-    append(&merged, ..xs[:])
-    append(&merged, ..ys[:])
-    sort.quick_sort(merged[:])
-    unique := make([dynamic]string)
-    defer delete(unique)
-    i := 0
-    for i < len(merged)-1 {
-        if merged[i] != merged[i+1] {
-            append(&unique, merged[i])
-            i += 1
-            continue
+    found := false
+    for f in -2..=-1 {
+        fmt.println(f)
+        e2 := to_expr(c2, f)
+        fmt.println(">>>>", e2)
+        e3 := make([dynamic]Expr)
+        for term in e1 { append(&e3, term) }
+        for term in e2 {
+            e3 = expr_add(e3, term)
         }
-        i += 2
+        fmt.println("????", e3)
+        if len(e3) == 2 {
+            vec1, is_vec1 := e3[0].(Vec2D)
+            var1, is_var1 := e3[0].(Var)
+            vec2, is_vec2 := e3[1].(Vec2D)
+            var2, is_var2 := e3[1].(Var)
+            if is_vec1 && is_vec2 { continue }
+            else if is_var1 && is_var2 { continue }
+            var, vec := sort_them(vec1, vec2, var1, var2, is_vec1, is_var1, is_vec2, is_var2)
+            items[var.var] = vec_div(vec, -1 * var.c)
+            fmt.println("FOUND!", var.var, items[var.var])
+            found = true
+        }
     }
-    if c2.kind == .From {
-    pprint_cons(c1)
-    pprint_cons(c2)
-    fmt.println(unique)
-    }
-    if len(unique) == 2 {
-        a, b: string
-        if unique[0][1] == '_' {
-            a, b = unique[1], unique[0]
-        } else if unique[1][1] == '_' {
-            a, b = unique[0], unique[1]
-        } else {
-            return "", Vec2D{}
-        }
-        assert(a[0] == '-')
-        // assert(a[1] != '_')
-        if a[1] == '_' { return "", Vec2D{} }
-        cons: Cons
-        if b[2] == 'x' {
-            cons = c1
-        } else if b[2] == 'y' {
-            cons = c2
-        }
-        vec: Vec2D
-        if b[4] == '0' {
-            vec = cons.vec0
-        } else if b[4] == '1' {
-            vec = cons.vec1
-        } else {
-            vec = cons.vec2
-        }
-        // fmt.println(a[1:], vec)
-        return a[1:], vec
-    }
-    return "", Vec2D{}
+    return found
 }
 
-terms :: proc(c: Cons, tag: string) -> [3]string {
-    x0, x1, x2: string
-    if c.ok0 { x0 = fmt.tprintf("2_%v_0", tag) }
-    else { x0 = fmt.tprintf("2%v", c.op0) }
-    if c.kind == .Between {
-        if c.ok1 { x1 = fmt.tprintf("-_%v_1", tag) }
-        else { x1 = fmt.tprintf("-%v", c.op1) }
-        if c.ok2 { x2 = fmt.tprintf("-_%v_2", tag) }
-        else { x2 = fmt.tprintf("-%v", c.op2) }
-    } else {
-        if c.ok1 { x1 = fmt.tprintf("-2_%v_1", tag) }
-        else { x1 = fmt.tprintf("-2%v", c.op1) }
-        if c.ok2 { x2 = fmt.tprintf("-2_%v_2", tag) }
-        else { x2 = fmt.tprintf("-2%v", c.op2) }
-    }
-    return [3]string{x0, x1, x2}
+sort_them :: proc(vec1, vec2: Vec2D, var1, var2: Var, is_vec1, is_var1, is_vec2, is_var2: bool) -> (Var, Vec2D) {
+    if is_var1 { return var1, vec2 }
+    return var2, vec1
 }
-
 
 vec_trans :: proc(a, b: Vec2D, op:int) -> Vec2D {
     return Vec2D{x = a.x + op * b.x, y = a.y + op * b.y}
@@ -246,6 +252,10 @@ vec_mult :: proc(a: Vec2D, op:int) -> Vec2D {
     return Vec2D{x = op * a.x, y = op * a.y}
 }
 
+vec_div :: proc(a: Vec2D, op:int) -> Vec2D {
+    return Vec2D{x = a.x / op, y = a.y / op}
+}
+
 vec_mid :: proc(a, b: Vec2D) -> Vec2D {
     return Vec2D{x = (a.x + b.x)/2, y = (a.y + b.y)/2}
 }
@@ -253,6 +263,7 @@ vec_mid :: proc(a, b: Vec2D) -> Vec2D {
 vec_mid_rev :: proc(a, b: Vec2D) -> Vec2D {
     return Vec2D{x = b.x * 2 - a.x, y = b.y * 2 - a.y}
 }
+
 
 vec_str :: proc(vec: Vec2D) -> string {
     return fmt.tprintf("(%d,%d)", vec.x, vec.y)
