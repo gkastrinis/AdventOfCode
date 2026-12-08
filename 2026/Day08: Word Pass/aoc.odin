@@ -4,7 +4,6 @@ import "core:fmt"
 import "core:strings"
 import "core:strconv"
 import "core:os"
-import "core:sort"
 import "core:math"
 
 main :: proc() {
@@ -35,19 +34,12 @@ main :: proc() {
         fmt.println(string(buffer[pw_start-1:]))
 
     } else {
-        // pw_start += 100000000000000
-        pw := make([]u8, pw_len)
+        pw_start += 100000000000000
         offset := len(seed)
-        // for i in (pw_start-1)..<(pw_start-1+pw_len) {
-        for i in 59..=71 {
-            seg := to_seg(offset, i)
-            fmt.print("@", i, "->", seg)
-            start, end := seg_bounds(offset, seg)
-            fmt.println("->", start, end)
-            fmt.println(seg_bounds(offset, to_seg(offset, start)))
-            fmt.println(seg_bounds(offset, to_seg(offset, end)))
+        for i in (pw_start-1)..<(pw_start-1+pw_len) {
+            find_rune(seed, offset, i)
         }
-        fmt.println(seg_bounds(offset, to_seg(offset, 11)))
+        fmt.println()
     }
 }
 
@@ -56,12 +48,21 @@ to_seg :: proc(offset, target: int) -> int {
     return int((math.sqrt(f64(1 + 8*(target-offset))) - 1) / 2) + 1
 }
 
-seg_bounds :: proc(offset, seg: int) -> (start, end: int) {
+seg_bounds :: proc(offset, seg: int) -> (start, stop: int) {
     start = offset + (seg-1)*seg/2
-    end = offset + seg*(seg+1)/2 - 1
+    stop = offset + seg*(seg+1)/2 - 1
     return
 }
 
-find_rune :: proc(seed: string, seed_len, idx: int) -> rune {
-    return '*'
+find_rune :: proc(seed: string, offset, idx: int) {
+    if idx < 0 { return }
+    seg := to_seg(offset, idx)
+    _, stop := seg_bounds(offset, seg)
+    pos := seg - 1 + (stop - idx)
+    if pos < offset {
+        if pos < 0 { panic("????") }
+        fmt.print(rune(seed[pos]))
+    } else {
+        find_rune(seed, offset, pos)
+    }
 }
