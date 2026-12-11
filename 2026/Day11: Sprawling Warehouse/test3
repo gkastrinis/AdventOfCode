@@ -1,0 +1,8 @@
+acc = 681 - acc if acc > 340
+acc = acc + -263
+acc = 622 - acc
+acc = acc + -1 if acc > 545
+acc = acc + 470
+acc = 1881 - acc
+acc = acc + 780
+acc = 3672 - acc

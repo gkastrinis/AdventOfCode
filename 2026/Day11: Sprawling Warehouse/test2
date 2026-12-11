@@ -1,0 +1,4 @@
+acc = acc - 1000 if acc < 1500
+acc = 4000 - acc if acc < 2385
+acc = acc - 674
+acc = acc + -300
